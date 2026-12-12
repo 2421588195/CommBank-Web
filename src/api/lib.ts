@@ -2,7 +2,7 @@ import axios from 'axios'
 import { user } from '../data/user'
 import { Goal, Transaction, User } from './types'
 
-export const API_ROOT = 'https://fencer-commbank.azurewebsites.net'
+export const API_ROOT = process.env.REACT_APP_API_ROOT || 'http://127.0.0.1:5203'
 
 export async function getUser(): Promise<User | null> {
   try {
@@ -43,11 +43,23 @@ export async function createGoal(): Promise<Goal | null> {
   }
 }
 
+// PUT replaces the whole goal. Keep writes ordered even across modal reopens.
+const pending = new Map<string, Promise<boolean>>()
+
 export async function updateGoal(goalId: string, updatedGoal: Goal): Promise<boolean> {
-  try {
-    await axios.put(`${API_ROOT}/api/Goal/${goalId}`, updatedGoal)
-    return true
-  } catch (error: any) {
-    return false
-  }
+  const previous = pending.get(goalId) ?? Promise.resolve(true)
+  const save = previous.then(async () => {
+    try {
+      await axios.put(`${API_ROOT}/api/Goal/${encodeURIComponent(goalId)}`, updatedGoal, {
+        timeout: 10000,
+      })
+      return true
+    } catch {
+      return false
+    }
+  })
+  pending.set(goalId, save)
+  const saved = await save
+  if (pending.get(goalId) === save) pending.delete(goalId)
+  return saved
 }
